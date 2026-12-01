@@ -8,7 +8,7 @@ const SHEET_NAME = '매물';
 
 // [key, 시트 헤더]
 const FIELDS = [
-  ['title', '제목'], ['status', '상태'], ['rating', '별점'], ['trade', '거래유형'], ['building', '건물유형'],
+  ['title', '제목'], ['source', '출처'], ['status', '상태'], ['rating', '별점'], ['trade', '거래유형'], ['building', '건물유형'],
   ['deposit', '보증금'], ['monthly', '월세'], ['sale', '매매가'], ['mgmt', '관리비'],
   ['floor', '해당층'], ['floors', '전체층'], ['area', '전용㎡'], ['areaPy', '전용평'], ['supplyArea', '공급㎡'],
   ['rooms', '방'], ['baths', '욕실'], ['direction', '방향'], ['elevator', '엘리베이터'],
@@ -20,7 +20,7 @@ const FIELDS = [
   ['createdAt', '등록일'], ['id', 'id']
 ];
 const NUM_KEYS = ['rating', 'deposit', 'monthly', 'sale', 'mgmt', 'floors', 'area', 'areaPy', 'supplyArea', 'rooms', 'baths', 'lat', 'lng', 'subwayMin', 'busM', 'busMin'];
-const READONLY_KEYS = ['id', 'createdAt', 'articleNo'];
+const READONLY_KEYS = ['id', 'createdAt'];
 
 function doGet() {
   return json_({ ok: true, service: 'realty-api' });
@@ -34,7 +34,8 @@ function doPost(e) {
     switch (req.action) {
       case 'auth': res = { ok: true }; break;
       case 'list': res = { ok: true, items: list_() }; break;
-      case 'add': res = { ok: true, item: add_(req.url) }; break;
+      case 'add': res = Object.assign({ ok: true }, add_(req.url)); break;
+      case 'addManual': res = { ok: true, item: addManual_(req.fields || {}) }; break;
       case 'update': res = { ok: true, item: update_(req.id, req.fields || {}) }; break;
       case 'delete': del_(req.id); res = { ok: true }; break;
       default: throw new Error('알 수 없는 요청입니다');
@@ -141,43 +142,74 @@ function writeRow_(sh, map, rowNum, obj) {
 
 /* ---------- 액션 ---------- */
 
-function add_(url) {
-  const articleId = articleIdFromUrl_(url);
-  if (!articleId) throw new Error('당근부동산 매물 링크가 아닙니다 (realty.daangn.com/articles/번호 형식)');
-  const canonical = 'https://realty.daangn.com/articles/' + articleId;
+/** 출처+매물번호 중복 확인 (기존 당근 행은 출처가 비어 있음) */
+function findDup_(source, articleNo) {
+  return list_().filter(function (o) {
+    const src = o.source || (/daangn/.test(o.url) ? 'daangn' : '');
+    return src === source && String(o.articleNo) === String(articleNo);
+  })[0];
+}
 
+function stamp_(item) {
+  item.id = Utilities.getUuid().slice(0, 8);
+  item.createdAt = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
+  item.status = item.status || '관심';
+  item.rating = item.rating || '';
+  item.memo = item.memo || '';
+  return item;
+}
+
+/** 링크 등록. 자동 수집 불가 출처(피터팬·네이버)는 저장하지 않고 needManual 반환 */
+function add_(url) {
+  const src = detectSource_(url);
+  if (!src) throw new Error('지원하지 않는 링크입니다 (당근·직방·다방·피터팬·네이버부동산)');
+  const origUrl = (String(url).match(/https?:\/\/\S+/) || [src.url])[0];
+  if (src.source === 'naver' && !src.id) throw new Error('네이버 링크에서 매물번호를 찾지 못했습니다. 매물 상세 화면에서 공유한 링크인지 확인하세요');
+
+  const dup = src.id ? findDup_(src.source, src.id) : null;
+  if (dup) throw new Error('이미 등록된 매물입니다: ' + dup.title);
+
+  const item = fetchListing_(src);
+  if (!item) return { needManual: true, source: src.source, articleNo: src.id, url: origUrl };
+
+  item.url = origUrl;
+  const g = kakaoGeo_(item);
+  Object.keys(g).forEach(function (k) { if (!item[k]) item[k] = g[k]; });
+  return { item: save_(stamp_(item)) };
+}
+
+/** 직접 입력 등록 (피터팬·네이버 등) */
+function addManual_(f) {
+  if (!f.url) throw new Error('원문 링크가 없습니다');
+  const src = detectSource_(f.url);
+  const item = {};
+  FIELDS.forEach(function (x) { if (f[x[0]] !== undefined && READONLY_KEYS.indexOf(x[0]) < 0) item[x[0]] = f[x[0]]; });
+  item.source = f.source || (src && src.source) || '';
+  item.articleNo = f.articleNo || (src && src.id) || '';
+  if (item.articleNo) {
+    const dup = findDup_(item.source, item.articleNo);
+    if (dup) throw new Error('이미 등록된 매물입니다: ' + dup.title);
+  }
+  normalize_(item);
+  const g = kakaoGeo_(item);
+  Object.keys(g).forEach(function (k) { if (!item[k]) item[k] = g[k]; });
+  if (!item.title) item.title = [item.address, item.building, item.trade].filter(Boolean).join(' ') || '직접 입력 매물';
+  return save_(stamp_(item));
+}
+
+function normalize_(item) {
+  NUM_KEYS.forEach(function (k) { if (item[k] !== undefined && item[k] !== '' && item[k] !== null) item[k] = Number(item[k]); });
+  if (item.area && !item.areaPy) item.areaPy = Math.round(item.area / 3.3058 * 10) / 10;
+  if (item.trade === '월세' && item.deposit && item.monthly && item.deposit >= item.monthly * 100) item.trade = '전월세';
+  return item;
+}
+
+function save_(item) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const sh = sheet_();
-    const map = headerMap_(sh);
-    const exists = list_().filter(function (o) { return String(o.articleNo) === articleId; })[0];
-    if (exists) throw new Error('이미 등록된 매물입니다: ' + exists.title);
-
-    const res = UrlFetchApp.fetch(canonical, {
-      muteHttpExceptions: true,
-      followRedirects: true,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36',
-        'Accept-Language': 'ko-KR,ko;q=0.9'
-      }
-    });
-    const code = res.getResponseCode();
-    if (code === 404) throw new Error('삭제되었거나 없는 매물입니다');
-    if (code !== 200) throw new Error('매물 페이지를 불러오지 못했습니다 (HTTP ' + code + ')');
-
-    const item = parseDaangnHtml_(res.getContentText('UTF-8'), canonical);
-    if (!item.title) throw new Error('매물 정보를 읽지 못했습니다. 페이지 구조가 바뀌었을 수 있습니다');
-
-    const t = transit_(item);
-    Object.keys(t).forEach(function (k) { item[k] = t[k]; });
-
-    item.id = Utilities.getUuid().slice(0, 8);
-    item.createdAt = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
-    item.status = '관심';
-    item.rating = '';
-    item.memo = '';
-    writeRow_(sh, map, -1, item);
+    writeRow_(sh, headerMap_(sh), -1, item);
     return item;
   } finally {
     lock.releaseLock();
@@ -199,6 +231,14 @@ function update_(id, fields) {
       if (NUM_KEYS.indexOf(k) >= 0 && v !== '' && v !== null) v = Number(v);
       clean[k] = v;
     });
+    normalize_(clean);
+    if (clean.address) {
+      const cur = rowToObj_(sh.getRange(row, 1, 1, map._width).getValues()[0], map);
+      if (clean.address !== cur.address && clean.lat === undefined) {
+        const g = kakaoGeo_({ address: clean.address, subway: cur.subway });
+        if (g.lat) { clean.lat = g.lat; clean.lng = g.lng; }
+      }
+    }
     writeRow_(sh, map, row, clean);
     return rowToObj_(sh.getRange(row, 1, 1, map._width).getValues()[0], map);
   } finally {
@@ -226,16 +266,19 @@ function setupCheck() {
   const p = PropertiesService.getScriptProperties().getProperties();
   Logger.log('SHEET_ID: ' + (p.SHEET_ID ? '설정됨' : '없음'));
   Logger.log('PIN: ' + (p.PIN ? '설정됨 (' + String(p.PIN).length + '자리)' : '없음'));
-  Logger.log('KAKAO_KEY: ' + (p.KAKAO_KEY ? '설정됨' : '없음 (버스정보 생략)'));
+  Logger.log('KAKAO_KEY: ' + (p.KAKAO_KEY ? '설정됨' : '없음 (주소 좌표·지하철 보충 생략)'));
   const sh = sheet_();
   Logger.log('시트 탭: ' + sh.getName() + ' / 데이터 ' + Math.max(0, sh.getLastRow() - 1) + '건');
 }
 
-function testParse() {
-  const url = 'https://realty.daangn.com/articles/2484403';
-  const html = UrlFetchApp.fetch(url, { muteHttpExceptions: true }).getContentText('UTF-8');
-  const item = parseDaangnHtml_(html, url);
-  const t = transit_(item);
-  Object.keys(t).forEach(function (k) { item[k] = t[k]; });
-  Logger.log(JSON.stringify(item, null, 2));
+function testSources() {
+  ['https://realty.daangn.com/articles/2484403', 'https://sp.zigbang.com/share/villa/51137084',
+   'https://www.dabangapp.com/map/onetwo?detail_type=room&detail_id=6aacf3a509192936458504f4',
+   'https://naver.me/FtoEkW4s', 'https://www.peterpanz.com/house/20132444'].forEach(function (u) {
+    try {
+      const src = detectSource_(u);
+      const it = fetchListing_(src);
+      Logger.log(JSON.stringify(src) + ' => ' + (it ? JSON.stringify(Object.assign(it, kakaoGeo_(it))) : '직접 입력 대상'));
+    } catch (e) { Logger.log(u + ' => ERROR ' + e.message); }
+  });
 }
