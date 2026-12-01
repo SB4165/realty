@@ -1,0 +1,27 @@
+name: Build PNG icons
+on:
+  push:
+    branches: [main]
+    paths: ['icons/*.svg', '.github/workflows/icons.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  icons:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render PNGs from SVG
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
+          rsvg-convert -w 192 -h 192 icons/icon.svg -o icons/icon-192.png
+          rsvg-convert -w 512 -h 512 icons/icon.svg -o icons/icon-512.png
+          rsvg-convert -w 512 -h 512 icons/icon-maskable.svg -o icons/icon-maskable-512.png
+          rsvg-convert -w 180 -h 180 icons/icon-maskable.svg -o icons/apple-touch-icon.png
+      - name: Commit PNGs
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add icons/*.png
+          git diff --cached --quiet || git commit -m 'icons: build PNG from SVG'
+          git push
