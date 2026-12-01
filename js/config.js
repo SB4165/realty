@@ -1,4 +1,1 @@
-/* Apps Script 웹앱 배포 URL (…/exec). 비밀값 아님: 접근은 서버의 PIN으로 보호됨 */
-window.REALTY_CONFIG = {
-  API_URL: ''
-};
+window.REALTY_CONFIG = { API_URL: 'https://script.google.com/macros/s/AKfycbzmasU7Wq-PKecrhJajbJmKJwGPUcnQ1JDtVubZ8tK6-m80VmAE9mGzOJaQlPnLZOok/exec' };
