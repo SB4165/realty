@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="부동산 매물">
+  <title>부동산 매물</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="css/app.css?v=1">
+</head>
+<body>
+  <header class="top">
+    <h1>🏠 부동산 <span>매물</span></h1>
+    <button class="btn sm" id="installBtn" hidden>📲 앱 설치</button>
+    <button class="icon-btn" id="lockBtn" title="잠금 (PIN 다시 입력)">🔒</button>
+  </header>
+  <nav class="tabs">
+    <button data-tab="list" class="on">매물리스트</button>
+    <button data-tab="calc">금리계산기</button>
+  </nav>
+  <main>
+    <section id="tab-list">
+      <form id="addForm" class="add" autocomplete="off">
+        <input id="urlInput" type="text" inputmode="url" placeholder="당근부동산 매물 링크 붙여넣기" aria-label="매물 링크">
+        <button class="btn primary" type="submit">전송</button>
+      </form>
+      <div id="grid"></div>
+    </section>
+    <section id="tab-calc" hidden></section>
+  </main>
+
+  <script src="js/config.js?v=1"></script>
+  <script src="js/grid.js?v=1"></script>
+  <script src="js/app.js?v=1"></script>
+  <script src="js/calc.js?v=1"></script>
+</body>
+</html>
