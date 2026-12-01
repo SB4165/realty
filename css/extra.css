@@ -1,0 +1,20 @@
+/* ---------- 출처 배지 / 직접 입력 ---------- */
+.badge.src { background: #f3f4f6; color: #374151; }
+.badge.src-daangn { background: #fff1e6; color: #c2410c; }
+.badge.src-zigbang { background: #fff7d6; color: #a16207; }
+.badge.src-dabang { background: #e0ecff; color: #1d4ed8; }
+.badge.src-peterpan { background: #e8f7ee; color: #15803d; }
+.badge.src-naver { background: #e6f9ec; color: #03a94d; }
+.modal.wide { max-width: 720px; }
+.editor .notice { background: #fff8e6; border: 1px solid #f6e2a8; border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 12px; }
+.editor .notice .links { margin: 8px 0 0; display: flex; gap: 6px; }
+.editor .paste { margin-bottom: 14px; }
+.editor .paste summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }
+.editor .paste textarea { width: 100%; min-height: 110px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 16px; margin: 6px 0; resize: vertical; }
+.editor .egrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.editor .egrid label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.editor .egrid label.full { grid-column: 1 / -1; }
+.editor .egrid input, .editor .egrid select, .editor .egrid textarea { border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-size: 16px; background: var(--surface); color: var(--text); width: 100%; }
+.editor .egrid textarea { min-height: 64px; resize: vertical; }
+.detail .links { flex-wrap: wrap; }
+

@@ -1,6 +1,6 @@
 /* 앱 셸 캐시: 같은 출처 파일은 네트워크 우선, 실패 시 캐시 (API 요청은 건드리지 않음) */
-const CACHE = 'realty-v1';
-const SHELL = ['./', 'index.html', 'css/app.css?v=1', 'js/config.js?v=1', 'js/grid.js?v=1', 'js/app.js?v=1', 'js/calc.js?v=1',
+const CACHE = 'realty-v2';
+const SHELL = ['./', 'index.html', 'css/app.css?v=1', 'css/extra.css?v=2', 'js/config.js?v=1', 'js/grid.js?v=2', 'js/extra.js?v=2', 'js/app.js?v=2', 'js/calc.js?v=2',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
