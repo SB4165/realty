@@ -102,7 +102,7 @@ function lzDecompressURI_(input) {
 /* ---------- 공통 ---------- */
 
 function fetchJson_(url, headers) {
-  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: Object.assign({ 'User-Agent': UA_, Accept: 'application/json' }, headers || {}) });
+  const r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: Object.assign({ 'User-Agent': UA_, 'Accept-Language': 'ko-KR,ko;q=0.9' }, headers || {}) });
   const code = r.getResponseCode();
   if (code === 404) throw new Error('삭제되었거나 없는 매물입니다');
   if (code !== 200) throw new Error('매물 정보를 불러오지 못했습니다 (HTTP ' + code + ')');
@@ -202,8 +202,10 @@ function fetchDabang_(id) {
     violation: rm.is_non_compliant_building === true ? '해당' : rm.is_non_compliant_building === false ? '아님' : '',
     options: (rm.room_options || []).map(function (o) { return o.name; }).join(', '),
     agent: (j.agent || {}).name || '',
-    image: ((j.image_list || rm.photos || [])[0] || {}).url || ''
+    image: ''
   };
+  const im = (j.image_list || rm.photos || [])[0];
+  r.image = typeof im === 'string' ? im : (im && (im.url || im.origin_url || im.photo_url)) || '';
   if (typeof r.image !== 'string') r.image = '';
   r.areaPy = r.area ? Math.round(r.area / 3.3058 * 10) / 10 : '';
   r.title = [rm.address, rm.room_type_str, trade, rm.price_title].filter(Boolean).join(' ') + (rm.title ? ' · ' + rm.title : '');
