@@ -1,7 +1,8 @@
 /**
- * 카카오 로컬 API로 가까운 버스정류장(필요 시 지하철역) 조회.
- * KAKAO_KEY가 없거나 실패하면 빈 값 → 화면에는 "알 수 없음".
- * 거리 = 직선거리, 도보 시간 = 분당 67m(시속 4km) 기준 추정.
+ * 카카오 로컬 API: 주소 → 좌표, 가까운 지하철역 보충.
+ * 버스정류장은 카카오 로컬 API가 제공하지 않아(검색 결과 0건 확인) 화면(브라우저)에서
+ * OpenStreetMap(Overpass)로 조회한다. Overpass는 Google 서버에서 접속이 막혀 있다.
+ * 도보 시간 = 직선거리 ÷ 분당 67m(시속 4km) 추정.
  */
 
 function kakao_(path, params) {
@@ -20,32 +21,19 @@ function walkMin_(m) {
   return Math.max(1, Math.round(Number(m) / 67));
 }
 
-function transit_(item) {
+/** 좌표가 없으면 주소로 좌표를 찾고, 지하철 정보가 없으면 가까운 역을 채운다 */
+function kakaoGeo_(item) {
   const out = {};
   try {
     if (!prop_('KAKAO_KEY')) return out;
-    let x = item.lng, y = item.lat;
-
-    // 좌표가 없으면 주소로 좌표 변환
+    let x = Number(item.lng), y = Number(item.lat);
     if ((!x || !y) && item.address) {
-      const addr = String(item.address).replace(/\s*\(.*\)\s*$/, '');
-      const g = kakao_('/v2/local/search/address.json', { query: addr });
-      const d = g && g.documents && g.documents[0];
-      if (d) { x = Number(d.x); y = Number(d.y); out.lat = y; out.lng = x; }
+      const addr = String(item.address).replace(/\s*\(.*\)\s*$/, '').trim();
+      let d = (kakao_('/v2/local/search/address.json', { query: addr }) || {}).documents;
+      if (!d || !d.length) d = (kakao_('/v2/local/search/keyword.json', { query: addr }) || {}).documents;
+      if (d && d.length) { x = Number(d[0].x); y = Number(d[0].y); out.lat = y; out.lng = x; }
     }
     if (!x || !y) return out;
-
-    // 버스정류장
-    const b = kakao_('/v2/local/search/keyword.json', { query: '버스정류장', x: x, y: y, radius: 1000, sort: 'distance', size: 15 });
-    const docs = (b && b.documents) || [];
-    const bus = docs.filter(function (d) { return /버스정류장/.test(d.category_name || ''); })[0] || docs[0];
-    if (bus) {
-      out.busStop = bus.place_name;
-      out.busM = Number(bus.distance);
-      out.busMin = walkMin_(bus.distance);
-    }
-
-    // 당근에 지하철 정보가 없을 때만 보충
     if (!item.subway) {
       const s = kakao_('/v2/local/search/category.json', { category_group_code: 'SW8', x: x, y: y, radius: 2000, sort: 'distance', size: 1 });
       const st = s && s.documents && s.documents[0];
@@ -55,7 +43,7 @@ function transit_(item) {
       }
     }
   } catch (e) {
-    // 교통정보 실패는 등록을 막지 않음
+    // 위치 정보 실패는 등록을 막지 않음
   }
   return out;
 }
