@@ -116,7 +116,7 @@
   }
 
   /* ---------- 버스정류장 (Overpass) ---------- */
-  const MIRRORS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  const MIRRORS = ['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 
   function distM(a, b) {
     const R = 6371000, rad = x => x * Math.PI / 180;
@@ -131,7 +131,7 @@
     const q = `[out:json][timeout:40];(node(around:800,${lat},${lng})[highway=bus_stop];node(around:800,${lat},${lng})[public_transport=platform][bus=yes];);out body;`;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 70000);
-    const one = u => fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), signal: ctrl.signal, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+    const one = u => fetch(u + '?data=' + encodeURIComponent(q), { signal: ctrl.signal })
       .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
       .then(j => { if (!Array.isArray(j.elements)) throw new Error('bad'); return j; });
     let j;
