@@ -4,6 +4,10 @@
 
   const API = (window.REALTY_CONFIG || {}).API_URL || '';
   const STATUSES = ['관심', '연락', '방문예정', '방문완료', '계약', '제외'];
+  const SOURCES = { daangn: '당근', zigbang: '직방', dabang: '다방', peterpan: '피터팬', naver: '네이버' };
+  const srcOf = r => r.source || (/daangn/.test(r.url || '') ? 'daangn' : '');
+  const srcLabel = r => SOURCES[srcOf(r)] || '기타';
+  const srcBadge = r => `<span class="badge src src-${esc(srcOf(r) || 'etc')}">${esc(srcLabel(r))}</span>`;
   const $ = s => document.querySelector(s);
   const U = '<span class="unk">알 수 없음</span>';
   const isBlank = v => v === '' || v == null;
@@ -173,6 +177,7 @@
   /* ---------- 표 ---------- */
   const columns = [
     { key: 'title', label: '매물', width: 260, min: 120, html: r => `<a class="ttl" data-act="open" data-id="${esc(r.id)}">${esc(r.title)}</a>` },
+    { key: 'source', label: '출처', width: 72, value: r => srcLabel(r), html: r => srcBadge(r) },
     { key: 'status', label: '상태', width: 84, html: r => `<span class="badge s-${esc(r.status)}">${esc(r.status)}</span>` },
     { key: 'trade', label: '거래', width: 78, html: r => `<span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span>` },
     { key: 'price', label: '가격(만원)', width: 140, num: true, value: r => Fmt.price(r), sort: r => Fmt.priceSort(r), xv: r => Fmt.priceSort(r) },
@@ -204,7 +209,7 @@
   function card(r) {
     const f = (l, v, wide) => `<div class="${wide ? 'wide' : ''}"><div class="l">${l}</div><div class="v">${v}</div></div>`;
     return `<div class="card-row ${r.status === '제외' ? 'excluded' : ''}">
-      <div class="c-top"><span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span><span class="badge s-${esc(r.status)}">${esc(r.status)}</span>${r.violation === '해당' ? '<span class="badge warn">위반건축물</span>' : ''}<span class="r stars">${Fmt.stars(r.rating)}</span></div>
+      <div class="c-top">${srcBadge(r)}<span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span><span class="badge s-${esc(r.status)}">${esc(r.status)}</span>${r.violation === '해당' ? '<span class="badge warn">위반건축물</span>' : ''}<span class="r stars">${Fmt.stars(r.rating)}</span></div>
       <div class="c-title" data-act="open" data-id="${esc(r.id)}">${esc(r.title)}</div>
       <div class="c-price">${esc(Fmt.priceLong(r))}</div>
       <div class="c-fields">
@@ -233,23 +238,124 @@
   window.App = { items: () => items, toast, modal, Fmt };
 
   /* ---------- 등록 ---------- */
-  const extractUrl = s => { const m = String(s || '').match(/https?:\/\/realty\.daangn\.com\/articles\/\d+[^\s"'<>]*/); return m ? m[0] : ''; };
+  const URL_RE = /https?:\/\/(?:realty\.daangn\.com|(?:sp\.|www\.|m\.)?zigbang\.com|(?:www\.)?dabangapp\.com|(?:www\.|m\.)?peterpanz\.com|naver\.me|(?:fin\.|new\.|m\.)?land\.naver\.com)\/[^\s"'<>]*/;
+  const extractUrl = s => { const m = String(s || '').match(URL_RE); return m ? m[0] : ''; };
+
+  function addLocal(item) {
+    items.unshift(item); save(); grid.setData(items); window.Calc && Calc.setItems(items);
+  }
 
   async function register(raw) {
     const url = extractUrl(raw);
-    if (!url) { toast('당근부동산 매물 링크를 입력하세요 (realty.daangn.com/articles/…)', true); return; }
+    if (!url) { toast('지원하는 매물 링크를 입력하세요 (당근·직방·다방·피터팬·네이버부동산)', true); return; }
     const ok = await confirmBox('매물 등록', `이 매물을 등록하시겠습니까?<div class="url-preview">${esc(url)}</div>`, '예', '아니오');
     if (!ok) return;
     loading('매물 정보를 가져오는 중…');
     try {
       const j = await call('add', { url });
-      items.unshift(j.item); save(); grid.setData(items); window.Calc && Calc.setItems(items);
-      $('#urlInput').value = '';
       loading();
+      if (j.needManual) { $('#urlInput').value = ''; openEditor({ source: j.source, articleNo: j.articleNo, url: j.url }); return; }
+      addLocal(j.item);
+      $('#urlInput').value = '';
       openDetail(j.item.id, true);
+      busLookup(j.item, true);
     } catch (e) { loading(); toast(e.message, true); }
   }
   $('#addForm').addEventListener('submit', e => { e.preventDefault(); register($('#urlInput').value); });
+
+  /* ---------- 버스정류장 (브라우저에서 OpenStreetMap 조회) ---------- */
+  const needsBus = r => !r.busStop || /이름 미제공/.test(r.busStop);
+  async function busLookup(r, auto) {
+    if (!r || !r.lat || !r.lng) { if (!auto) toast('좌표가 없어 버스정류장을 찾을 수 없습니다. 주소를 확인하세요', true); return; }
+    if (auto && !needsBus(r)) return;
+    toast('🚌 가까운 버스정류장 찾는 중…');
+    try {
+      const b = await Extra.findBus(r.lat, r.lng);
+      if (/이름 미제공/.test(r.busStop || '') && /없음/.test(b.busStop)) return;
+      const j = await call('update', { id: r.id, fields: b });
+      const cur = byId(r.id); if (cur) Object.assign(cur, j.item);
+      save(); grid.setData(items);
+      toast('🚌 ' + b.busStop + (b.busM ? ' · ' + b.busM + 'm' : ''));
+    } catch (e) { toast(e.message, true); }
+  }
+
+  /* ---------- 직접 입력 / 정보 수정 ---------- */
+  const EDIT_FIELDS = [
+    ['title', '제목', 'text', 'full'], ['trade', '거래유형', ['월세', '전월세', '전세', '매매']],
+    ['building', '건물유형', 'text'], ['deposit', '보증금 (만원)', 'man'], ['monthly', '월세 (만원)', 'man'],
+    ['sale', '매매가 (만원)', 'man'], ['mgmt', '관리비 (만원)', 'man'], ['area', '전용면적 (㎡)', 'num'],
+    ['supplyArea', '공급면적 (㎡)', 'num'], ['floor', '해당층', 'text'], ['floors', '전체층', 'num'],
+    ['rooms', '방', 'num'], ['baths', '욕실', 'num'], ['direction', '방향', 'text'],
+    ['elevator', '엘리베이터', ['알 수 없음', '있음', '없음']], ['parking', '주차', ['알 수 없음', '가능', '불가']],
+    ['address', '주소', 'text', 'full'], ['approval', '사용승인일', 'text'], ['moveIn', '입주가능일', 'text'],
+    ['pet', '반려동물', 'text'], ['loan', '대출/융자', 'text'], ['violation', '위반건축물', ['', '아님', '해당']],
+    ['options', '옵션', 'text', 'full'], ['memo', '메모', 'area', 'full']
+  ];
+  const toMan = v => (v === '' || v == null) ? '' : Math.round(Number(v) / 1e4 * 10) / 10;
+
+  function openEditor(base, existing) {
+    const cur = Object.assign({}, existing || {}, base || {});
+    const src = srcOf(cur);
+    const body = document.createElement('div');
+    body.className = 'editor';
+    const blocked = !existing && (src === 'peterpan' || src === 'naver');
+    body.innerHTML = `${blocked ? `<div class="notice">${esc(SOURCES[src])}는 서버에서 자동으로 읽을 수 없습니다.<br>매물 페이지에서 <b>내용을 전체 복사</b>(PC: Ctrl+A → Ctrl+C)해 아래에 붙여넣고 <b>자동 채우기</b>를 누르거나, 직접 입력하세요.
+        <div class="links"><a class="btn sm" href="${esc(cur.url)}" target="_blank" rel="noopener">🔗 원문 열기</a></div></div>` : ''}
+      <details ${blocked ? 'open' : ''} class="paste"><summary>📋 페이지 내용 붙여넣어 자동 채우기</summary>
+        <textarea data-e="paste" placeholder="매물 페이지의 내용을 여기에 붙여넣으세요"></textarea>
+        <button type="button" class="btn" data-e="parse">자동 채우기</button></details>
+      <div class="egrid">${EDIT_FIELDS.map(([k, l, t, w]) => {
+        const v = t === 'man' ? toMan(cur[k]) : (cur[k] == null ? '' : cur[k]);
+        let input;
+        if (Array.isArray(t)) input = `<select data-k="${k}">${t.map(o => `<option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(o || '-')}</option>`).join('')}</select>`;
+        else if (t === 'area') input = `<textarea data-k="${k}">${esc(v)}</textarea>`;
+        else input = `<input data-k="${k}" ${t === 'man' || t === 'num' ? 'inputmode="decimal"' : ''} value="${esc(v)}">`;
+        return `<label class="${w === 'full' ? 'full' : ''}"><span>${l}</span>${input}</label>`;
+      }).join('')}</div>`;
+    const setVal = (k, v) => { const el = body.querySelector(`[data-k="${k}"]`); if (!el || v === undefined || v === '') return; const f = EDIT_FIELDS.find(x => x[0] === k); el.value = f && f[2] === 'man' ? toMan(v) : v; };
+    body.querySelector('[data-e="parse"]').onclick = () => {
+      const p = Extra.parsePasted(body.querySelector('[data-e="paste"]').value);
+      const n = Object.keys(p).length;
+      Object.keys(p).forEach(k => setVal(k, p[k]));
+      toast(n ? `${n}개 항목을 채웠습니다. 확인 후 저장하세요` : '인식된 항목이 없습니다. 직접 입력해 주세요', !n);
+    };
+    const collect = () => {
+      const f = {};
+      EDIT_FIELDS.forEach(([k, , t]) => {
+        const el = body.querySelector(`[data-k="${k}"]`); let v = el.value.trim();
+        if (t === 'man') v = v === '' ? '' : Math.round(Number(v.replace(/,/g, '')) * 1e4);
+        else if (t === 'num') v = v === '' ? '' : Number(v.replace(/,/g, ''));
+        f[k] = v;
+      });
+      if (f.area) f.areaPy = Math.round(f.area / 3.3058 * 10) / 10;
+      return f;
+    };
+    modal({
+      title: existing ? '✏️ 정보 수정' : `✍️ 직접 입력 · ${SOURCES[src] || ''}`, body, sheet: true, cls: 'wide',
+      actions: [
+        { label: '취소', onClick: c => c() },
+        { label: '저장', cls: 'primary', onClick: async c => {
+          const f = collect();
+          loading('저장 중…');
+          try {
+            if (existing) {
+              const j = await call('update', { id: existing.id, fields: f });
+              const addrChanged = f.address !== existing.address;
+              Object.assign(existing, j.item); save(); grid.setData(items); c(); loading();
+              toast('저장되었습니다');
+              if (addrChanged) busLookup(existing, false);
+            } else {
+              Object.assign(f, { source: cur.source, articleNo: cur.articleNo, url: cur.url });
+              const j = await call('addManual', { fields: f });
+              addLocal(j.item); c(); loading();
+              openDetail(j.item.id, true);
+              busLookup(j.item, true);
+            }
+          } catch (e) { loading(); toast(e.message, true); }
+        } }
+      ]
+    });
+  }
 
   /* ---------- 상세 ---------- */
   function openDetail(id, isNew) {
@@ -260,12 +366,13 @@
       ['엘리베이터', r.elevator === '알 수 없음' ? '' : r.elevator], ['주차', [r.parking === '알 수 없음' ? '' : r.parking, r.parkingDetail].filter(Boolean).join(' · ')],
       ['지하철', Fmt.subway(r)], ['버스정류장', Fmt.bus(r)], ['주소', r.address],
       ['사용승인일', r.approval], ['입주 가능일', r.moveIn], ['반려동물', r.pet], ['대출 가능', r.loan],
-      ['건축물 용도', r.usage], ['위반건축물', r.violation], ['옵션', r.options], ['중개사', r.agent], ['등록일', r.createdAt]
+      ['건축물 용도', r.usage], ['위반건축물', r.violation], ['옵션', r.options], ['중개사', r.agent],
+      ['출처', srcLabel(r) + (r.articleNo ? ' · 매물번호 ' + r.articleNo : '')], ['등록일', r.createdAt]
     ].map(([k, v]) => `<dt>${k}</dt><dd>${k === '위반건축물' && v === '해당' ? '<span class="badge warn">해당</span>' : or(v)}</dd>`).join('');
     const body = document.createElement('div');
     body.className = 'detail';
     body.innerHTML = `${r.image ? `<img class="hero" src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
-      <div class="d-top"><span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span><span class="badge s-${esc(r.status)}">${esc(r.status)}</span></div>
+      <div class="d-top">${srcBadge(r)}<span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span><span class="badge s-${esc(r.status)}">${esc(r.status)}</span></div>
       <h3 class="d-title">${esc(r.title)}</h3>
       <div class="d-price">${esc(Fmt.priceLong(r))}</div>
       <div class="d-sub">관리비 ${Fmt.man(r.mgmt) || '알 수 없음'}${r.trade !== '매매' ? ` · 월 고정비 ${Fmt.man(Fmt.fixedMonthly(r))}` : ''}</div>
@@ -273,6 +380,8 @@
         <a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">🔗 원문</a>
         <a class="btn sm" href="${esc(Fmt.mapUrl(r))}" target="_blank" rel="noopener">🗺 지도</a>
         <button class="btn sm" data-d="calc">🧮 이 매물로 계산</button>
+        <button class="btn sm" data-d="edit">✏️ 정보 수정</button>
+        <button class="btn sm" data-d="bus">🚌 버스 조회</button>
       </div>
       <dl>${dl}</dl>
       <div class="edit">
@@ -286,6 +395,8 @@
       body.querySelectorAll('.rate-pick button').forEach(x => x.classList.toggle('on', +x.dataset.n <= rating));
     });
     body.querySelector('[data-d="calc"]').onclick = () => { m.close(); showTab('calc'); Calc.loadItem(r); };
+    body.querySelector('[data-d="edit"]').onclick = () => { m.close(); openEditor(null, r); };
+    body.querySelector('[data-d="bus"]').onclick = () => { m.close(); busLookup(r, false); };
     const m = modal({
       title: isNew ? '✅ 등록 완료' : '매물 상세', body, sheet: true,
       actions: [
