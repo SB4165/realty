@@ -238,7 +238,7 @@
   window.App = { items: () => items, toast, modal, Fmt };
 
   /* ---------- 등록 ---------- */
-  const URL_RE = /https?:\/\/(?:realty\.daangn\.com|(?:sp\.|www\.|m\.)?zigbang\.com|(?:www\.)?dabangapp\.com|(?:www\.|m\.)?peterpanz\.com|naver\.me|(?:fin\.|new\.|m\.)?land\.naver\.com)\/[^\s"'<>]*/;
+  const URL_RE = /https?:\/\/(?:realty\.daangn\.com|(?:sp\.|www\.|m\.)?zigbang\.com|(?:www\.)?dabangapp\.com|(?:www\.|m\.)?peterpanz\.com|peterpanz\.onelink\.me|redirect\.dabangapp\.com|naver\.me|(?:fin\.|new\.|m\.)?land\.naver\.com)\/[^\s"'<>]*/;
   const extractUrl = s => { const m = String(s || '').match(URL_RE); return m ? m[0] : ''; };
 
   function addLocal(item) {
@@ -254,7 +254,7 @@
     try {
       const j = await call('add', { url });
       loading();
-      if (j.needManual) { $('#urlInput').value = ''; openEditor({ source: j.source, articleNo: j.articleNo, url: j.url }); return; }
+      if (j.needManual) { $('#urlInput').value = ''; openEditor({ source: j.source, articleNo: j.articleNo, url: j.url }, null, raw.trim() !== url ? raw : ''); return; }
       addLocal(j.item);
       $('#urlInput').value = '';
       openDetail(j.item.id, true);
@@ -293,12 +293,12 @@
   ];
   const toMan = v => (v === '' || v == null) ? '' : Math.round(Number(v) / 1e4 * 10) / 10;
 
-  function openEditor(base, existing) {
+  function openEditor(base, existing, shareText) {
     const cur = Object.assign({}, existing || {}, base || {});
     const src = srcOf(cur);
     const body = document.createElement('div');
     body.className = 'editor';
-    const blocked = !existing && (src === 'peterpan' || src === 'naver');
+    const blocked = !existing && (src === 'peterpan' || src === 'naver' || !cur.articleNo);
     body.innerHTML = `${blocked ? `<div class="notice">${esc(SOURCES[src])}는 서버에서 자동으로 읽을 수 없습니다.<br>매물 페이지에서 <b>내용을 전체 복사</b>(PC: Ctrl+A → Ctrl+C)해 아래에 붙여넣고 <b>자동 채우기</b>를 누르거나, 직접 입력하세요.
         <div class="links"><a class="btn sm" href="${esc(cur.url)}" target="_blank" rel="noopener">🔗 원문 열기</a></div></div>` : ''}
       <details ${blocked ? 'open' : ''} class="paste"><summary>📋 페이지 내용 붙여넣어 자동 채우기</summary>
@@ -319,6 +319,7 @@
       Object.keys(p).forEach(k => setVal(k, p[k]));
       toast(n ? `${n}개 항목을 채웠습니다. 확인 후 저장하세요` : '인식된 항목이 없습니다. 직접 입력해 주세요', !n);
     };
+    if (shareText) { body.querySelector('[data-e="paste"]').value = shareText; setTimeout(() => body.querySelector('[data-e="parse"]').click(), 0); }
     const collect = () => {
       const f = {};
       EDIT_FIELDS.forEach(([k, , t]) => {
@@ -474,7 +475,8 @@
 
     // 공유하기(Android 공유 대상) 또는 ?url= 로 들어온 링크
     const p = new URLSearchParams(location.search);
-    const shared = extractUrl([p.get('url'), p.get('text'), p.get('title')].join(' '));
+    const sharedText = [p.get('title'), p.get('text'), p.get('url')].filter(Boolean).join('\n');
+    const shared = extractUrl(sharedText) ? sharedText : '';
     if (shared) { $('#urlInput').value = shared; history.replaceState(null, '', location.pathname); showTab('list'); }
 
     if (!API) return;
