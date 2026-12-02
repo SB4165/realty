@@ -20,7 +20,14 @@
 
   /** 매물 페이지 텍스트 → 항목 추정 */
   function parsePasted(text) {
-    const lines = String(text || '').split(/\r?\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    let src = String(text || '');
+    // 앱 공유 문구가 한 줄 입력칸에서 붙어 들어온 경우 항목별로 다시 나눔
+    if ((src.match(/\n/g) || []).length < 3) {
+      src = src.replace(/https?:\/\/\S+/g, '\n')
+        .replace(/\s*((?:위치|주소|건물\s*형태|가격|관리비)\s*[:：])/g, '\n$1')
+        .replace(/\s+((?:원룸|투룸|쓰리룸|포룸|오피스텔)\s+(?:전세|월세|매매|반전세)\s)/g, '\n$1');
+    }
+    const lines = src.split(/\r?\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
     const T = lines.join('\n');
     const after = (re) => {
       for (let i = 0; i < lines.length; i++) {
@@ -40,6 +47,12 @@
     const tradeLine = after(/^거래(방식|유형|종류)$/);
     let trade = tm ? tm[1] : (tradeLine.match(/전세|월세|매매|반전세/) || [''])[0];
     if (trade === '반전세') trade = '월세';
+    // 피터팬 앱 공유 문구: "가격: 3억 4,100" (거래유형 없음 → '/' 있으면 월세, 없으면 전세)
+    const pp = !tm && !tradeLine && T.match(/(?:^|\n)가격\s*[:：]\s*([\d억만,\s]+?)(?:\s*\/\s*([\d,]+)\s*만?원?)?\s*(?:\n|$)/);
+    if (pp) {
+      trade = trade || (pp[2] ? '월세' : '전세');
+      if (trade === '매매') r.sale = krw(pp[1]); else { r.deposit = krw(pp[1]); r.monthly = pp[2] ? krw(pp[2]) : 0; }
+    }
     if (trade) r.trade = trade;
     if (tm) {
       const a = krw(tm[2]), b = tm[3] ? krw(tm[3]) : '';
@@ -76,6 +89,9 @@
     const rb = T.match(/(?:방|방수)\s*\/?\s*(?:욕실|욕실수|화장실)(?:개수|수)?\s*\n?\s*(\d+)\s*개?\s*\/\s*(\d+)\s*개?/) ||
       T.match(/방\s*(\d+)\s*개?[^\n\d]{0,6}(?:욕실|화장실)\s*(\d+)/);
     if (rb) { r.rooms = Number(rb[1]); r.baths = Number(rb[2]); }
+    else { const rt = T.match(/(원룸|투룸|쓰리룸|포룸)/); if (rt) r.rooms = { 원룸: 1, 투룸: 2, 쓰리룸: 3, 포룸: 4 }[rt[1]]; }
+    const bt = T.match(/(?:^|\n)건물\s*(?:형태|유형)\s*[:：]\s*([^\n]+)/);
+    if (bt) r.building = bt[1].trim();
 
     // 방향
     const dir = T.match(/((?:거실|안방|주실)\s*\/\s*)?([동서남북]{1,2}향)/);
@@ -102,7 +118,8 @@
     if (loan) r.loan = '융자금: ' + loan[1];
 
     // 주소
-    const ad = T.match(/((?:서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주)[가-힣]*\s+[가-힣]+(?:시|군|구)(?:\s+[가-힣]+(?:구))?\s+[가-힣0-9]+(?:동|읍|면|가|로|길)(?:\s*[\d-]+)?)/);
+    const loc = T.match(/(?:^|\n)(?:위치|주소)\s*[:：]\s*([^\n]+)/);
+    const ad = loc ? [loc[0], loc[1].trim()] : T.match(/((?:서울|경기|인천|부산|대구|광주|대전|울산|세종|강원|충청|충북|충남|전라|전북|전남|경상|경북|경남|제주)[가-힣]*\s+[가-힣]+(?:시|군|구)(?:\s+[가-힣]+(?:구))?\s+[가-힣0-9]+(?:동|읍|면|가|로|길)(?:\s*[\d-]+)?)/);
     if (ad) r.address = ad[1];
 
     // 옵션
@@ -112,6 +129,9 @@
     // 제목
     const head = lines.find(l => /\[(전세|월세|매매|반전세)\]/.test(l)) || lines.find(l => /(전세|월세|매매)\s+[\d,]+억?/.test(l) && l.length < 60);
     if (head) r.title = head.replace(/\s*\|.*$/, '');
+    // 공유 문구용 제목: "삼전동 투룸 전세 3억2500"
+    if (r.title && r.address && lines.length < 12 && r.title.length < 30 && r.title.indexOf(r.address.split(' ').pop()) < 0) r.title = r.address.split(' ').pop() + ' ' + r.title;
+    if (!r.title && pp) r.title = [r.address && r.address.split(' ').pop(), r.building, r.trade, pp[1].trim() + (pp[2] ? ' / ' + pp[2] : '')].filter(Boolean).join(' ');
     return r;
   }
 
