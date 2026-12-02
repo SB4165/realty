@@ -15,7 +15,8 @@ const FIELDS = [
   ['parking', '주차'], ['parkingDetail', '주차상세'], ['address', '주소'], ['lat', '위도'], ['lng', '경도'],
   ['subway', '지하철역'], ['subwayMin', '지하철도보분'], ['busStop', '버스정류장'], ['busM', '버스거리m'], ['busMin', '버스도보분'],
   ['approval', '사용승인일'], ['moveIn', '입주가능일'], ['pet', '반려동물'], ['loan', '대출가능'],
-  ['usage', '건축물용도'], ['violation', '위반건축물'], ['options', '옵션'], ['agent', '중개사'],
+  ['usage', '건축물용도'], ['violation', '위반건축물'],
+  ['bldUsage', '대장용도'], ['risk', '대출위험'], ['riskNote', '위험사유'], ['options', '옵션'], ['agent', '중개사'],
   ['image', '이미지'], ['url', '원문URL'], ['articleNo', '매물번호'], ['memo', '메모'],
   ['createdAt', '등록일'], ['id', 'id']
 ];
@@ -38,6 +39,7 @@ function doPost(e) {
       case 'addManual': res = { ok: true, item: addManual_(req.fields || {}) }; break;
       case 'update': res = { ok: true, item: update_(req.id, req.fields || {}) }; break;
       case 'delete': del_(req.id); res = { ok: true }; break;
+      case 'riskCheck': res = { ok: true, item: riskCheck_(req.id) }; break;
       default: throw new Error('알 수 없는 요청입니다');
     }
   } catch (err) {
@@ -177,6 +179,9 @@ function add_(url) {
   item.url = origUrl;
   const g = kakaoGeo_(item);
   Object.keys(g).forEach(function (k) { if (!item[k]) item[k] = g[k]; });
+  item.loan = normLoan_(item.loan, item._text);
+  delete item._text;
+  applyRisk_(item, false);
   return { item: save_(stamp_(item)) };
 }
 
@@ -196,6 +201,8 @@ function addManual_(f) {
   const g = kakaoGeo_(item);
   Object.keys(g).forEach(function (k) { if (!item[k]) item[k] = g[k]; });
   if (!item.title) item.title = [item.address, item.building, item.trade].filter(Boolean).join(' ') || '직접 입력 매물';
+  item.loan = normLoan_(item.loan, '');
+  applyRisk_(item, false);
   return save_(stamp_(item));
 }
 
@@ -234,14 +241,40 @@ function update_(id, fields) {
       clean[k] = v;
     });
     normalize_(clean);
-    if (clean.address) {
-      const cur = rowToObj_(sh.getRange(row, 1, 1, map._width).getValues()[0], map);
-      if (clean.address !== cur.address && clean.lat === undefined) {
-        const g = kakaoGeo_({ address: clean.address, subway: cur.subway });
-        if (g.lat) { clean.lat = g.lat; clean.lng = g.lng; }
-      }
+    if (clean.loan !== undefined) clean.loan = normLoan_(clean.loan, '');
+    const before = rowToObj_(sh.getRange(row, 1, 1, map._width).getValues()[0], map);
+    const addrChanged = clean.address !== undefined && clean.address !== before.address;
+    if (addrChanged && clean.lat === undefined) {
+      const g = kakaoGeo_({ address: clean.address, subway: before.subway });
+      if (g.lat) { clean.lat = g.lat; clean.lng = g.lng; }
     }
     writeRow_(sh, map, row, clean);
+    const after = rowToObj_(sh.getRange(row, 1, 1, map._width).getValues()[0], map);
+    const touched = ['loan', 'violation', 'usage', 'bldUsage'].some(function (k) { return clean[k] !== undefined && String(clean[k]) !== String(before[k]); });
+    if (addrChanged || touched) {
+      if (addrChanged) after.bldUsage = '';
+      applyRisk_(after, addrChanged);
+      writeRow_(sh, map, row, { bldUsage: after.bldUsage || '', risk: after.risk, riskNote: after.riskNote });
+    }
+    return rowToObj_(sh.getRange(row, 1, 1, map._width).getValues()[0], map);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** 건축물대장 다시 조회 + 위험 판정 */
+function riskCheck_(id) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sh = sheet_();
+    const map = headerMap_(sh);
+    const row = findRow_(sh, map, id);
+    if (row < 0) throw new Error('매물을 찾을 수 없습니다');
+    const o = rowToObj_(sh.getRange(row, 1, 1, map._width).getValues()[0], map);
+    o.loan = normLoan_(o.loan, '');
+    applyRisk_(o, true);
+    writeRow_(sh, map, row, { loan: o.loan, bldUsage: o.bldUsage || '', risk: o.risk, riskNote: o.riskNote });
     return rowToObj_(sh.getRange(row, 1, 1, map._width).getValues()[0], map);
   } finally {
     lock.releaseLock();
