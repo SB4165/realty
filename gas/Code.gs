@@ -163,12 +163,14 @@ function stamp_(item) {
 function add_(url) {
   const src = detectSource_(url);
   if (!src) throw new Error('지원하지 않는 링크입니다 (당근·직방·다방·피터팬·네이버부동산)');
-  const origUrl = (String(url).match(/https?:\/\/\S+/) || [src.url])[0];
+  // 앱 공유 단축링크는 만료될 수 있어 해석된 원문 주소로 저장
+  const origUrl = src.short && src.id ? src.url : (String(url).match(/https?:\/\/\S+/) || [src.url])[0];
   if (src.source === 'naver' && !src.id) throw new Error('네이버 링크에서 매물번호를 찾지 못했습니다. 매물 상세 화면에서 공유한 링크인지 확인하세요');
 
   const dup = src.id ? findDup_(src.source, src.id) : null;
   if (dup) throw new Error('이미 등록된 매물입니다: ' + dup.title);
 
+  if (!src.id) return { needManual: true, source: src.source, articleNo: '', url: origUrl };
   const item = fetchListing_(src);
   if (!item) return { needManual: true, source: src.source, articleNo: src.id, url: origUrl };
 
@@ -271,10 +273,25 @@ function setupCheck() {
   Logger.log('시트 탭: ' + sh.getName() + ' / 데이터 ' + Math.max(0, sh.getLastRow() - 1) + '건');
 }
 
+/** 앱 공유 단축링크 리다이렉트 경로 확인 */
+function testShort() {
+  ['https://peterpanz.onelink.me/qXuG/ovtt8ppk', 'http://redirect.dabangapp.com/cg/bRbJ'].forEach(function (u) {
+    let cur = u;
+    for (let i = 0; i < 6; i++) {
+      const r = UrlFetchApp.fetch(cur, { followRedirects: false, muteHttpExceptions: true, headers: { 'User-Agent': UA_ } });
+      const h = r.getHeaders(), loc = h.Location || h.location || '';
+      Logger.log(r.getResponseCode() + ' ' + cur + ' -> ' + (loc || r.getContentText('UTF-8').slice(0, 1500)));
+      if (!loc || !/^(https?:|\/)/i.test(loc)) break;
+      cur = /^https?:/i.test(loc) ? loc : cur.replace(/^(https?:\/\/[^/]+).*$/, '$1') + loc;
+    }
+  });
+}
+
 function testSources() {
   ['https://realty.daangn.com/articles/2484403', 'https://sp.zigbang.com/share/villa/51137084',
    'https://www.dabangapp.com/map/onetwo?detail_type=room&detail_id=6aacf3a509192936458504f4',
-   'https://naver.me/FtoEkW4s', 'https://www.peterpanz.com/house/20132444'].forEach(function (u) {
+   'https://naver.me/FtoEkW4s', 'https://www.peterpanz.com/house/20132444',
+   'https://peterpanz.onelink.me/qXuG/ovtt8ppk', 'http://redirect.dabangapp.com/cg/bRbJ'].forEach(function (u) {
     try {
       const src = detectSource_(u);
       const it = fetchListing_(src);
