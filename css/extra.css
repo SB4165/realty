@@ -18,3 +18,6 @@
 .editor .egrid textarea { min-height: 64px; resize: vertical; }
 .detail .links { flex-wrap: wrap; }
 
+.badge.risk-위험 { background: #fde8e8; color: #b91c1c; }
+.badge.risk-확인 { background: #fff4d6; color: #a16207; }
+.badge.risk-무난 { background: #e7f7ec; color: #15803d; }
