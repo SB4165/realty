@@ -191,7 +191,8 @@ function fetchZigbang_(id) {
     violation: it.nonCompliantBuilding === true ? '해당' : it.nonCompliantBuilding === false ? '아님' : '',
     options: (it.options || []).join(', '),
     agent: (j.agent || {}).agentTitle || '',
-    image: it.imageThumbnail ? it.imageThumbnail + '?w=800' : ''
+    image: it.imageThumbnail ? it.imageThumbnail + '?w=800' : '',
+    _text: [it.title, it.description].filter(Boolean).join('\n') // 대출 문구 판정용 (저장 안 함)
   };
   r.areaPy = r.area ? Math.round(r.area / 3.3058 * 10) / 10 : '';
   const priceTxt = trade === '매매' ? manPrice_(r.sale / 1e4) : trade === '전세' ? manPrice_(p.deposit) : manPrice_(p.deposit) + ' / ' + (p.rent || 0);
@@ -233,7 +234,8 @@ function fetchDabang_(id) {
     violation: rm.is_non_compliant_building === true ? '해당' : rm.is_non_compliant_building === false ? '아님' : '',
     options: (rm.room_options || []).map(function (o) { return o.name; }).join(', '),
     agent: (j.agent || {}).name || '',
-    image: ''
+    image: '',
+    _text: [rm.title, rm.memo].filter(Boolean).join('\n') // 대출 문구 판정용 (저장 안 함)
   };
   const im = (j.image_list || rm.photos || [])[0];
   r.image = typeof im === 'string' ? im : (im && (im.url || im.origin_url || im.photo_url)) || '';
