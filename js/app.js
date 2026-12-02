@@ -7,6 +7,7 @@
   const SOURCES = { daangn: '당근', zigbang: '직방', dabang: '다방', peterpan: '피터팬', naver: '네이버' };
   const srcOf = r => r.source || (/daangn/.test(r.url || '') ? 'daangn' : '');
   const srcLabel = r => SOURCES[srcOf(r)] || '기타';
+  const riskBadge = r => r.risk ? `<span class="badge risk risk-${esc(r.risk)}" title="${esc(r.riskNote || '')}">대출 ${esc(r.risk)}</span>` : '';
   const srcBadge = r => `<span class="badge src src-${esc(srcOf(r) || 'etc')}">${esc(srcLabel(r))}</span>`;
   const $ = s => document.querySelector(s);
   const U = '<span class="unk">알 수 없음</span>';
@@ -197,7 +198,10 @@
     { key: 'approval', label: '연식', width: 130, value: r => Fmt.approval(r.approval) },
     { key: 'moveIn', label: '입주가능', width: 150 },
     { key: 'pet', label: '반려동물', width: 84 },
-    { key: 'loan', label: '대출', width: 76 },
+    { key: 'loan', label: '대출', width: 120 },
+    { key: 'risk', label: '대출위험', width: 96, html: r => riskBadge(r) },
+    { key: 'riskNote', label: '위험사유', width: 200 },
+    { key: 'bldUsage', label: '대장용도', width: 200 },
     { key: 'violation', label: '위반건축물', width: 92, html: r => r.violation === '해당' ? '<span class="badge warn">해당</span>' : esc(r.violation || '') },
     { key: 'rating', label: '별점', width: 96, value: r => Fmt.stars(r.rating), sort: r => Number(r.rating) || '', html: r => `<span class="stars">${Fmt.stars(r.rating)}</span>`, xv: r => r.rating },
     { key: 'memo', label: '메모', width: 180 },
@@ -209,7 +213,7 @@
   function card(r) {
     const f = (l, v, wide) => `<div class="${wide ? 'wide' : ''}"><div class="l">${l}</div><div class="v">${v}</div></div>`;
     return `<div class="card-row ${r.status === '제외' ? 'excluded' : ''}">
-      <div class="c-top">${srcBadge(r)}<span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span><span class="badge s-${esc(r.status)}">${esc(r.status)}</span>${r.violation === '해당' ? '<span class="badge warn">위반건축물</span>' : ''}<span class="r stars">${Fmt.stars(r.rating)}</span></div>
+      <div class="c-top">${srcBadge(r)}<span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span><span class="badge s-${esc(r.status)}">${esc(r.status)}</span>${riskBadge(r)}${r.violation === '해당' ? '<span class="badge warn">위반건축물</span>' : ''}<span class="r stars">${Fmt.stars(r.rating)}</span></div>
       <div class="c-title" data-act="open" data-id="${esc(r.id)}">${esc(r.title)}</div>
       <div class="c-price">${esc(Fmt.priceLong(r))}</div>
       <div class="c-fields">
@@ -367,13 +371,14 @@
       ['엘리베이터', r.elevator === '알 수 없음' ? '' : r.elevator], ['주차', [r.parking === '알 수 없음' ? '' : r.parking, r.parkingDetail].filter(Boolean).join(' · ')],
       ['지하철', Fmt.subway(r)], ['버스정류장', Fmt.bus(r)], ['주소', r.address],
       ['사용승인일', r.approval], ['입주 가능일', r.moveIn], ['반려동물', r.pet], ['대출 가능', r.loan],
+      ['대출 위험', r.risk ? r.risk + (r.riskNote ? ' — ' + r.riskNote : '') : ''], ['대장 용도', r.bldUsage],
       ['건축물 용도', r.usage], ['위반건축물', r.violation], ['옵션', r.options], ['중개사', r.agent],
       ['출처', srcLabel(r) + (r.articleNo ? ' · 매물번호 ' + r.articleNo : '')], ['등록일', r.createdAt]
     ].map(([k, v]) => `<dt>${k}</dt><dd>${k === '위반건축물' && v === '해당' ? '<span class="badge warn">해당</span>' : or(v)}</dd>`).join('');
     const body = document.createElement('div');
     body.className = 'detail';
     body.innerHTML = `${r.image ? `<img class="hero" src="${esc(r.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
-      <div class="d-top">${srcBadge(r)}<span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span><span class="badge s-${esc(r.status)}">${esc(r.status)}</span></div>
+      <div class="d-top">${srcBadge(r)}<span class="badge t-${esc(r.trade)}">${esc(r.trade)}</span><span class="badge s-${esc(r.status)}">${esc(r.status)}</span>${riskBadge(r)}</div>
       <h3 class="d-title">${esc(r.title)}</h3>
       <div class="d-price">${esc(Fmt.priceLong(r))}</div>
       <div class="d-sub">관리비 ${Fmt.man(r.mgmt) || '알 수 없음'}${r.trade !== '매매' ? ` · 월 고정비 ${Fmt.man(Fmt.fixedMonthly(r))}` : ''}</div>
@@ -383,6 +388,7 @@
         <button class="btn sm" data-d="calc">🧮 이 매물로 계산</button>
         <button class="btn sm" data-d="edit">✏️ 정보 수정</button>
         <button class="btn sm" data-d="bus">🚌 버스 조회</button>
+        <button class="btn sm" data-d="bld">🏛 건축물대장 조회</button>
       </div>
       <dl>${dl}</dl>
       <div class="edit">
@@ -398,6 +404,15 @@
     body.querySelector('[data-d="calc"]').onclick = () => { m.close(); showTab('calc'); Calc.loadItem(r); };
     body.querySelector('[data-d="edit"]').onclick = () => { m.close(); openEditor(null, r); };
     body.querySelector('[data-d="bus"]').onclick = () => { m.close(); busLookup(r, false); };
+    body.querySelector('[data-d="bld"]').onclick = async () => {
+      loading('건축물대장 조회 중…');
+      try {
+        const j = await call('riskCheck', { id: r.id });
+        Object.assign(r, j.item); save(); grid.setData(items); loading();
+        m.close(); openDetail(r.id);
+        toast(r.bldUsage ? `대출 ${r.risk} · ${r.bldUsage}` : (r.riskNote || '조회 결과가 없습니다'), !r.bldUsage);
+      } catch (e) { loading(); toast(e.message, true); }
+    };
     const m = modal({
       title: isNew ? '✅ 등록 완료' : '매물 상세', body, sheet: true,
       actions: [
