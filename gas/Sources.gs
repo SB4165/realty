@@ -16,6 +16,15 @@ function detectSource_(raw) {
     return { source: 'zigbang', id: m[1], url: 'https://www.zigbang.com/home/villa/items/' + m[1] };
   if ((m = s.match(/dabangapp\.com\S*?(?:detail_id=|\/room\/)([0-9a-f]{24})/i)))
     return { source: 'dabang', id: m[1], url: 'https://www.dabangapp.com/room/' + m[1] };
+  if ((m = s.match(/https?:\/\/redirect\.dabangapp\.com\/[^\s"'<>]+/))) {
+    const id = idFromShort_(m[0], /(?:detail_id=|room_id=|\/room\/)([0-9a-f]{24})/i);
+    return id ? { source: 'dabang', id: id, url: 'https://www.dabangapp.com/room/' + id, short: true }
+      : { source: 'dabang', id: '', url: m[0], short: true };
+  }
+  if ((m = s.match(/https?:\/\/peterpanz\.onelink\.me\/[^\s"'<>]+/))) {
+    const id = idFromShort_(m[0], /(?:peterpanz\.com\/house\/|[?&](?:hidx|house_?id|houseIdx)=)(\d+)/i);
+    return { source: 'peterpan', id: id, url: id ? 'https://www.peterpanz.com/house/' + id : m[0], short: true };
+  }
   if ((m = s.match(/peterpanz\.com\/house\/(\d+)/))) return { source: 'peterpan', id: m[1], url: 'https://www.peterpanz.com/house/' + m[1] };
   if ((m = s.match(/land\.naver\.com\/articles\/(\d+)/)) || (m = s.match(/land\.naver\.com\S*?articleNo=(\d+)/)))
     return { source: 'naver', id: m[1], url: 'https://fin.land.naver.com/articles/' + m[1] };
@@ -28,6 +37,28 @@ function detectSource_(raw) {
     if (id) return { source: 'naver', id: id, url: 'https://fin.land.naver.com/articles/' + id };
   }
   return null;
+}
+
+/** 앱 공유 단축링크(피터팬 onelink·다방 redirect) → 리다이렉트를 따라가며 매물번호 추출. 실패 시 '' */
+function idFromShort_(shortUrl, re) {
+  const decode = function (t) { for (let i = 0; i < 3; i++) { try { const d = decodeURIComponent(t); if (d === t) break; t = d; } catch (e) { break; } } return t; };
+  const uas = [UA_, 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36'];
+  for (let u = 0; u < uas.length; u++) {
+    let cur = shortUrl, seen = '';
+    try {
+      for (let hop = 0; hop < 6; hop++) {
+        const r = UrlFetchApp.fetch(cur, { followRedirects: false, muteHttpExceptions: true, headers: { 'User-Agent': uas[u], 'Accept-Language': 'ko-KR,ko;q=0.9' } });
+        const h = r.getHeaders();
+        const loc = h.Location || h.location || '';
+        seen += ' ' + decode(loc || r.getContentText('UTF-8').slice(0, 300000));
+        const m = seen.match(re);
+        if (m) return m[1];
+        if (!loc || !/^(https?:|\/)/i.test(loc)) break; // 앱 스킴(peterpanz:// 등)은 따라가지 않음
+        cur = /^https?:/i.test(loc) ? loc : cur.replace(/^(https?:\/\/[^/]+).*$/, '$1') + loc;
+      }
+    } catch (e) { /* 다음 UA */ }
+  }
+  return '';
 }
 
 /** naver.me 단축링크 → 매물번호 (리다이렉트 주소의 layer 파라미터에 압축되어 있음) */
