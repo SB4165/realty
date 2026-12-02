@@ -102,7 +102,8 @@ function bldLookup_(item) {
   if (!titles.length) return { bldUsage: '', note: '건축물대장 없음 (' + c.how + ')' };
   let usage = uniq(titles.map(function (t) {
     const etc = String(t.etcPurps || '').trim();
-    return (t.dongNm ? t.dongNm + ': ' : '') + (t.mainPurpsCdNm || '') + (etc && etc !== t.mainPurpsCdNm ? ' (' + etc + ')' : '');
+    const dn = String(t.dongNm || '').trim();
+    return (dn ? dn + ': ' : '') + (t.mainPurpsCdNm || '') + (etc && etc !== t.mainPurpsCdNm ? ' (' + etc + ')' : '');
   }));
   let unit = '';
   if (c.ho) { // 호실 단위 용도 (전유부)
@@ -124,11 +125,12 @@ function riskOf_(it) {
   const loan = String(it.loan || '');
   const use = [it.bldUsage, it.usage].filter(Boolean).join(' ');
   const unitUse = /호:/.test(it.bldUsage || '') ? String(it.bldUsage).split('·')[0] : use;
+  const unitMain = unitUse.replace(/\([^)]*\)/g, ''); // 괄호 = 기타용도(건물 일부)
   if (/^불가/.test(loan)) red.push('사이트 표시: 대출 불가');
   if (it.violation === '해당') red.push('위반건축물');
-  if (/근린생활/.test(unitUse)) red.push('근린생활시설');
-  else if (!/호:/.test(it.bldUsage || '') && /근린생활/.test(use)) yellow.push('건물 일부 근린생활시설 (호실 용도 확인)');
-  if (/오피스텔|업무시설/.test(unitUse)) yellow.push('오피스텔·업무시설 (주거용 확인)');
+  if (/근린생활/.test(unitMain)) red.push('근린생활시설');
+  else if (/근린생활/.test(unitUse) || (!/호:/.test(it.bldUsage || '') && /근린생활/.test(use))) yellow.push('건물 일부 근린생활시설 (호실 용도 확인)');
+  if (/오피스텔|업무시설/.test(unitMain)) yellow.push('오피스텔·업무시설 (주거용 확인)');
   if (/\[좌표 추정\]/.test(it.bldUsage || '')) yellow.push('대장 위치가 좌표 추정');
   const housing = /아파트|다세대|연립|다가구|단독|공동주택|단독주택|도시형/.test(unitUse);
   if (!use) yellow.push('건축물 용도 미확인');
